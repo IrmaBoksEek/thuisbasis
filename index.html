@@ -78,7 +78,6 @@ body:not(.cloud-locked) #cloudPanel,body.cloud-locked #syncOverview,body[data-ta
 .auth-form .controls button{flex:1;min-width:0}
 .auth-link{border:0;background:transparent;color:#315c5b;text-decoration:underline;padding:9px 0;text-align:left}
 .auth-feedback{overflow-wrap:anywhere;line-height:1.45}
-#accountPanel details+details{border-top:1px solid #e0e8e4;margin-top:16px;padding-top:16px}
 #cloudPanel .auth-form .controls>*{min-width:0}
 #cloudPanel .auth-form.hidden{display:none}
 </style></head><body class="cloud-locked"><header><h1>Thuisbasis</h1><p>Ons huishouden, ons overzicht</p><div id="identityBar" class="hidden"><select id="actor" aria-label="Interne gebruikersstatus"><option>Irma</option><option>Tijmen</option></select><span id="syncState" role="status"></span></div></header><main><nav class="main-tabs" aria-label="Hoofdnavigatie"><button data-view="today" class="active">Vandaag</button><button data-view="week">Planning</button><button data-view="all">Taken</button><button data-view="more">Meer</button></nav><div id="syncOverview" class="sync-overview" role="status" aria-live="polite">
@@ -118,13 +117,7 @@ body:not(.cloud-locked) #cloudPanel,body.cloud-locked #syncOverview,body[data-ta
  <p class="muted small">Gebruik minimaal 12 tekens. Na de wijziging log je opnieuw in.</p>
  <button type="submit" class="primary" id="changePassword">Wachtwoord wijzigen</button>
 </form></details>
-<details id="emailDetails"><summary>E-mailadres wijzigen</summary>
-<form class="auth-form" id="changeEmailForm">
- <label for="newEmail">Nieuw e-mailadres<input id="newEmail" type="email" autocomplete="email" required></label>
- <label for="emailPassword">Huidig wachtwoord<input id="emailPassword" type="password" autocomplete="current-password" required></label>
- <p class="muted small">Bevestig de wijziging via de links in je e-mail. Bij beveiligde e-mailwijziging ontvang je een bericht op je oude én je nieuwe adres. Gebruik je oude adres totdat beide bevestigingen zijn afgerond.</p>
- <button type="submit" class="primary" id="changeEmail">Bevestigingsmail versturen</button>
-</form></details>
+
 <p id="accountStatus" class="muted small auth-feedback" role="status" aria-live="polite"></p></section>
 <div class="panel tab-tasks" id="taskSummary"><strong id="summary"></strong></div><section class="panel tab-form"><h2 id="formHeading">Taak toevoegen</h2><form id="form" class="task-form">
  <div class="task-form-grid task-basics">
@@ -483,7 +476,6 @@ function authMessage(err){
  if(code==='over_email_send_rate_limit'||err?.status===429||/rate limit|after .*seconds/i.test(msg))return 'Er zijn te veel verzoeken verstuurd. Wacht even en probeer opnieuw.';
  if(code==='same_password'||/new password should be different/i.test(msg))return 'Kies een ander wachtwoord dan je huidige wachtwoord.';
  if(code==='weak_password'||/password.*(weak|characters|length)/i.test(msg))return 'Dit wachtwoord voldoet niet aan de beveiligingseisen. Kies een sterker wachtwoord.';
- if(code==='email_exists'||/already registered|already been registered/i.test(msg))return 'Dit e-mailadres is al in gebruik.';
  if(code==='otp_expired'||err?.status===401||/expired|invalid jwt/i.test(msg))return 'Je link of sessie is verlopen. Vraag zo nodig een nieuwe herstellink aan.';
  if(/failed to fetch|networkerror/i.test(msg)||!navigator.onLine)return 'Geen verbinding. Controleer je internet en probeer opnieuw.';
  return msg||'Verzoek niet gelukt. Probeer opnieuw.';
@@ -499,11 +491,11 @@ function authMode(mode){
 }
 function accountRender(){
  const u=cloudSession?.user;
- $('accountEmail').textContent=u?'Je e-mailadres: '+u.email+(u.new_email?' · Wijziging naar '+u.new_email+' wacht op bevestiging.':''):'';
+ $('accountEmail').textContent=u?'Je e-mailadres: '+u.email:'';
 }
 function clearAuthFields(){
- for(const id of ['cloudPassword','currentPassword','newPassword','repeatPassword','emailPassword','recoveryPassword','recoveryRepeat'])$(''+id).value='';
- $('newEmail').value='';$('recoveryIdentity').textContent='';
+ for(const id of ['cloudPassword','currentPassword','newPassword','repeatPassword','recoveryPassword','recoveryRepeat'])$(''+id).value='';
+ $('recoveryIdentity').textContent='';
 }
 function cloudLocalSignOut(message){
  clearTimeout(cloudTimer);cloudReady=false;cloudSession=null;cloudHousehold=null;recoverySession=null;cloudLastSnapshot=new Map();
@@ -517,14 +509,14 @@ async function authHandleCallback(){
  const get=k=>hash.get(k)||q.get(k)||'';
  const type=get('type'),err=get('error')||get('error_code')||get('error_description'),message=get('message');
  const access=get('access_token'),code=get('code');
- if(!access&&!err&&!code&&!message&&!['recovery','email_change'].includes(type))return false;
+ if(!access&&!err&&!code&&!message&&type!=='recovery')return false;
  // Remove tokens immediately; preserve unrelated calendar and task parameters.
  for(const k of ['access_token','refresh_token','expires_at','expires_in','token_type','type','error','error_code','error_description','message','code','provider_token','provider_refresh_token'])q.delete(k);
  u.hash='';history.replaceState(null,'',u.href);
  cloudLocalSignOut('Link controleren...');
  if(err||code){cloudStatus('Deze link is ongeldig of verlopen. Vraag zo nodig een nieuwe herstellink aan.');return true}
  if(!access){
-   cloudStatus(message?'Bevestiging ontvangen. Controleer ook de andere mailbox als je twee bevestigingsmails kreeg.':'Deze link is ongeldig of verlopen. Vraag een nieuwe herstellink aan.');
+   cloudStatus(message?'Bevestiging ontvangen. Log opnieuw in.':'Deze link is ongeldig of verlopen. Vraag een nieuwe herstellink aan.');
    return true;
  }
  try{
@@ -535,8 +527,6 @@ async function authHandleCallback(){
     recoverySession={access_token:access,user};
     $('recoveryIdentity').textContent='Nieuw wachtwoord voor '+(user.email||'je account');
     authMode('recovery');cloudStatus('Kies en herhaal je nieuwe wachtwoord.');
-  }else if(type==='email_change'){
-    cloudStatus('Je e-mailadres is bevestigd. Log in met je nieuwe adres.');
   }else{cloudStatus('Link bevestigd. Log opnieuw in.');}
  }catch(e){cloudStatus(authMessage(e))}
  return true;
@@ -589,18 +579,6 @@ $('changePasswordForm').onsubmit=e=>{e.preventDefault();return accountRun('chang
  const verified=await accountReauthenticate(current);
  await cloudAuthRequest('user',{method:'PUT',token:verified.access_token,body:{password,current_password:current}});
  const email=verified.user.email;cloudLocalSignOut('Wachtwoord gewijzigd. Log opnieuw in.');$('cloudEmail').value=email;
-})};
-$('changeEmailForm').onsubmit=e=>{e.preventDefault();return accountRun('changeEmail',async()=>{
- const email=authEmail($('newEmail').value);
- if(email.toLowerCase()===cloudSession.user.email.toLowerCase())throw Error('Vul een ander e-mailadres in.');
- accountStatus('Huidig wachtwoord controleren...');
- const verified=await accountReauthenticate($('emailPassword').value);
- const user=await cloudAuthRequest('user?redirect_to='+encodeURIComponent(authRedirect()),{method:'PUT',token:verified.access_token,body:{email}});
- if(user.id!==verified.user.id)throw Error('Accountcontrole niet gelukt.');
- cloudSaveSession({...verified,user});accountRender();
- $('cloudIdentity').textContent='Ingelogd als '+currentActor+' ('+user.email+')';
- $('emailPassword').value='';$('newEmail').value='';
- accountStatus(user.email?.toLowerCase()===email.toLowerCase()?'Je e-mailadres is gewijzigd.':'Bevestigingsmail aangevraagd. Controleer je oude en nieuwe mailbox (ook spam). Je oude adres blijft geldig tot de wijziging is bevestigd.');
 })};
 $('cloudSyncNow').onclick=cloudSynchronise;
 $('cloudSignOut').onclick=()=>{if(accountBusy||cloudBusy)return;if(!confirm('Uitloggen? Offline wijzigingen kunnen dan nog niet gesynchroniseerd zijn.'))return;cloudLocalSignOut('Uitgelogd.');};
